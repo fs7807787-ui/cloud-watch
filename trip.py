@@ -6,7 +6,7 @@
    只看四星、五星；台灣 12 個地區、日本 7 個城市、韓國 3 個城市
 3. 價格異常就發 ntfy 到 bug 價 topic：
    - 比這家飯店同一日期自己的歷史中位數低 60% 以上（至少要有 3 筆紀錄）
-   - 比這家飯店這一輪其他日期中最便宜的還便宜 65% 以上（第一次看到也能抓）
+   - 比這家飯店這一輪其他日期的中位數還便宜 85% 以上（第一次看到也能抓）
    - 價格約是平常的 1/10（疑似少打一個 0）
 4. 同一家飯店同一個日期 24 小時內只通知一次
 
@@ -42,7 +42,7 @@ NTFY_TOPIC = os.environ.get("NTFY_BUG_TOPIC", "").strip()
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
 KEEP = 30            # 每家飯店每個日期最多保留幾筆價格
 DROP_HIST = 0.40     # 低於自己歷史中位數的 40%（便宜 60%）
-DROP_DATES = 0.15    # 低於其他日期中「最便宜」的 15%（便宜 85%）；平日跟連假本來就可能差 3～5 倍
+DROP_DATES = 0.15    # 低於其他日期「中位數」的 15%（便宜 85%）；平日跟連假本來就可能差 3～5 倍
 EXCLUDE = {"95343288"}   # 手動排除：觀海樓海景大飯店（Trip.com 標四星，實際是三星）
 TZ = dt.timezone(dt.timedelta(hours=8))
 
@@ -222,11 +222,21 @@ def ntfy(title, msg, click):
 
 def main():
     dry = "--dry" in sys.argv
-    try:
-        with open(DATA, encoding="utf-8") as f:
-            D = json.load(f)
-    except Exception:
-        D = {"hotels": {}, "alerted": {}, "pending": []}
+    if os.path.exists(DATA):
+        # 舊紀錄存在卻讀不出來（空檔、格式壞掉）時直接停止、不存檔，
+        # 否則會用空白資料蓋掉 trip 分支，累積的價格歷史就沒了
+        try:
+            with open(DATA, encoding="utf-8") as f:
+                D = json.load(f)
+            if not isinstance(D, dict) or not isinstance(D.get("hotels"), dict):
+                raise ValueError("格式不對（缺少 hotels）")
+        except Exception as e:
+            log("⚠ 讀取價格歷史檔失敗，這次停止、不存檔，避免蓋掉舊紀錄：", repr(e))
+            sys.exit(1)
+    else:
+        log("沒有之前的價格紀錄，從頭開始")
+        D = {"hotels": {}, "alerted": {}}
+    D.pop("pending", None)   # 舊版留下、沒用到的欄位
     now = dt.datetime.now(TZ)
     today = now.date()
     H = D.setdefault("hotels", {})
@@ -290,10 +300,11 @@ def main():
                 continue
             for d, price in byd.items():
                 others = [v for k, v in byd.items() if k != d]
-                low = min(others)
-                # 同一種床型，要比其他所有日期中最便宜的還便宜 65% 以上，才當成異常
-                if price <= low * DROP_DATES and not any(a[0] == hid and a[3] == d for a in alerts):
-                    alerts.append((hid, H[hid]["n"], cname, d, price, f"同房型（{bed}）其他日期最便宜也要 TWD{low:,.0f}，這天便宜 {1 - price / low:.0%}"))
+                # 用其他日期的中位數當基準：好幾天同時標錯價時，才不會拿另一個 bug 價當基準而互相掩護
+                base = statistics.median(others)
+                # 同一種床型，要比其他日期的中位數便宜 85% 以上（DROP_DATES），才當成異常
+                if price <= base * DROP_DATES and not any(a[0] == hid and a[3] == d for a in alerts):
+                    alerts.append((hid, H[hid]["n"], cname, d, price, f"同房型（{bed}）其他日期中位數 TWD{base:,.0f}，這天便宜 {1 - price / base:.0%}"))
     if excluded:
         log(f"這次排除 {len(excluded)} 家不是四星以上的：" + "、".join(sorted(excluded)[:40]))
     if seen_total == 0:
@@ -323,8 +334,11 @@ def main():
     D["seen"] = seen_total
     if not dry:
         os.makedirs(os.path.dirname(DATA), exist_ok=True)
-        with open(DATA, "w", encoding="utf-8") as f:
+        # 先寫暫存檔再換名字，寫到一半中斷也不會留下壞掉的檔案
+        tmp = DATA + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
             json.dump(D, f, ensure_ascii=False, separators=(",", ":"))
+        os.replace(tmp, DATA)
     log(f"完成：共讀到 {seen_total} 筆飯店價格，追蹤中 {len(H)} 家")
 
 
