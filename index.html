@@ -59,6 +59,7 @@ td.when{color:var(--mute);font-size:13px;white-space:nowrap;width:1%}
 <script>
 (function(){
 const DATA_URL = 'https://raw.githubusercontent.com/fs7807787-ui/cloud-watch/data/hearts.json';
+const API_URL = 'https://api.github.com/repos/fs7807787-ui/cloud-watch/contents/hearts.json?ref=data';
 const SEED_URL = 'data/hearts.json';
 let S = null, loadErr = '', loadedAt = 0;
 let chartRange = '7d', showZero = false, showMoreFeed = false;
@@ -199,7 +200,9 @@ function render(){
 
 async function load(){
   let d = null;
-  try { const r = await fetch(DATA_URL + '?t=' + Date.now(), { cache: 'no-store' }); if (r.ok) d = await r.json(); } catch(e){}
+  // GitHub API 給的是當下最新的檔案；raw 網址有最多 5 分鐘的快取，只當備用
+  try { const r = await fetch(API_URL, { cache: 'no-store', headers: { Accept: 'application/vnd.github.raw' } }); if (r.ok) d = await r.json(); } catch(e){}
+  if (!d){ try { const r = await fetch(DATA_URL + '?t=' + Date.now(), { cache: 'no-store' }); if (r.ok) d = await r.json(); } catch(e){} }
   let seed = false;
   if (!d && !S){ try { const r = await fetch(SEED_URL + '?t=' + Date.now(), { cache: 'no-store' }); if (r.ok){ d = await r.json(); seed = true; } } catch(e){} }
   if (d && Array.isArray(d.snaps)){ S = d; loadErr = seed ? '⚠ 讀不到雲端的最新資料，目前顯示的是 11/26 搬家時的舊資料。' : ''; loadedAt = Date.now(); }
