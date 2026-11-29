@@ -43,7 +43,8 @@ UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chr
 KEEP = 30            # 每家飯店每個日期最多保留幾筆價格
 DROP_HIST = 0.40     # 低於自己歷史中位數的 40%（便宜 60%）
 DROP_DATES = 0.15    # 低於其他日期「中位數」的 15%（便宜 85%）；平日跟連假本來就可能差 3～5 倍
-EXCLUDE = {"95343288"}   # 手動排除：觀海樓海景大飯店（Trip.com 標四星，實際是三星）
+HOTEL_REF = 0.50     # 歷史比對抓到的價格，還要低於這家飯店其他日期中位數的 50%，才通知
+EXCLUDE ={"95343288"}   # 手動排除：觀海樓海景大飯店（Trip.com 標四星，實際是三星）
 TZ = dt.timezone(dt.timedelta(hours=8))
 
 
@@ -288,6 +289,14 @@ def main():
                     why = f"同房型（{bed}）這天平常 TWD{med:,.0f}，現在便宜 {1 - price / med:.0%}"
                 if 0.08 <= price / med <= 0.12:
                     why = f"約是同房型平常 TWD{med:,.0f} 的 1/10，疑似少打一個 0"
+            if why:
+                # 列表價是「當天最便宜、還訂得到的房」：便宜房型賣完或還沒開賣時，歷史會記到高價房（如 16,821），
+                # 便宜房一放出來就像暴跌。所以還要比這家飯店「其他日期」的價格：沒比平常便宜一半以上就不算 bug 價
+                ref = [v[-1] for k, v in h["p"].items() if v and not k.startswith(d)]
+                if len(ref) >= 3 and price > statistics.median(ref) * HOTEL_REF:
+                    log(f"  略過 {name} {d} TWD{price:,.0f}：{why}，但這家其他日期中位數 TWD{statistics.median(ref):,.0f}，"
+                        "應該是便宜房型重新開賣，不是 bug 價")
+                    why = None
             if why:
                 alerts.append((hid, name, cname, d, price, why))
             hist.append(price)
