@@ -67,6 +67,8 @@ const $app = document.getElementById('app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt = n => (n == null || isNaN(n)) ? '—' : Number(n).toLocaleString('zh-Hant');
 const dt = t => { const d = new Date(t); return `${d.getFullYear()}/${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; };
+// 每天晚上 23:00 重新計算：目前這一天的起點 = 最近一次 23:00
+const dayStart = (now = Date.now()) => { const d = new Date(now); d.setHours(23, 0, 0, 0); if (d.getTime() > now) d.setDate(d.getDate() - 1); return d.getTime(); };
 const ago = t => { const m = Math.floor((Date.now() - t) / 60000), d = new Date(t), hm = String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0'), z = new Date(); z.setHours(0,0,0,0); if (m < 1) return '剛剛'; if (m < 60) return m + ' 分鐘前'; if (t >= z.getTime()) return '今天 ' + hm; if (t >= z.getTime() - 86400000) return '昨天 ' + hm; return dt(t); };
 const nmLink = s => s ? (s.url ? `<a class="nm" href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.name)}</a>` : esc(s.name)) : '（已刪除的作品）';
 const snapsSorted = () => S.snaps.slice().sort((a,b) => a.t - b.t);
@@ -95,7 +97,7 @@ function chart2(snaps){
   let pts = snaps.map((s, i) => ({ t: s.t, v: allv[i] }));
   const now = Date.now();
   let from = null;
-  if (chartRange === 'today'){ const d = new Date(); d.setHours(0, 0, 0, 0); from = d.getTime(); }
+  if (chartRange === 'today'){ from = dayStart(); }
   else if (chartRange === '7d') from = now - 7 * 86400000;
   else if (chartRange === '30d') from = now - 30 * 86400000;
   if (from != null){ const before = pts.filter(p => p.t < from).pop(); pts = pts.filter(p => p.t >= from); if (before) pts.unshift({ t: from, v: before.v }); }
@@ -129,12 +131,12 @@ function render(){
   const snaps = snapsSorted(), last = snaps[snaps.length-1], prev = snaps[snaps.length-2];
   const car = carried(snaps), curM = car[car.length-1] || {};
   const tot = sum(car[car.length-1]), ptot = sum(car[car.length-2]);
-  const d0 = new Date(); d0.setHours(0, 0, 0, 0); const t0 = d0.getTime();
+  const t0 = dayStart();
   let bi = -1; snaps.forEach((s, i) => { if (s.t < t0) bi = i; });
   const fi = snaps.findIndex(s => s.t >= t0);
   const baseIdx = bi >= 0 ? bi : fi;
   const todayBase = baseIdx >= 0 ? sum(car[baseIdx]) : null;
-  const todayFrom = bi >= 0 ? '00:00' : (fi >= 0 ? dt(snaps[fi].t).split(' ')[1] : '');
+  const todayFrom = bi >= 0 ? (new Date().getHours() >= 23 ? '23:00' : '昨晚 23:00') : (fi >= 0 ? dt(snaps[fi].t).split(' ')[1] : '');
   const valAt = t => { let k = -1; snaps.forEach((s, i) => { if (s.t <= t) k = i; }); return k >= 0 ? sum(car[k]) : null; };
   let ybi = -1; snaps.forEach((s, i) => { if (s.t <= t0 - 86400000) ybi = i; }); if (ybi < 0 && snaps.length && snaps[0].t < t0) ybi = 0;
   let yLine = '';
@@ -159,7 +161,7 @@ function render(){
     }
     if (feed.length){
       const main = feed.filter(f => f.t >= y0).slice(0, 40), more = feed.slice(main.length);
-      const dayOf = t => { if (t >= t0) return '今天'; if (t >= y0) return '昨天'; const d = new Date(t); return (d.getMonth() + 1) + '/' + d.getDate(); };
+      const dayOf = t => { if (t >= t0) return '今天'; if (t >= y0) return '昨天'; const d = new Date(t + 3600000); return (d.getMonth() + 1) + '/' + d.getDate(); };
       const rowsOf = list => list.map((f, k, arr) => { const dl = dayOf(f.t), hd = (k === 0 || dayOf(arr[k - 1].t) !== dl) ? `<tr class="day"><td colspan="4">${dl}</td></tr>` : ''; return hd + `<tr${f.t >= t0 ? '' : ' style="opacity:.6"'}><td class="when">${dt(f.t).slice(-5)}</td><td>${nmLink(f.s)}${f.s && f.s.type ? `<span class="tag">${esc(f.s.type)}</span>` : ''}</td><td class="n" style="white-space:nowrap">${deltaHTML(f.d)}</td><td class="n sub" style="white-space:nowrap">共 ${fmt(f.v)}</td></tr>`; }).join('');
       h += `<section class="card"><h2>最近的愛心變化 <span class="sub" style="font-weight:400">（今天和昨天，最多 40 筆）</span></h2><table><tbody>${main.length ? rowsOf(main) : '<tr><td class="sub" colspan="4">今天和昨天還沒有變化。</td></tr>'}${showMoreFeed && more.length ? rowsOf(more) : ''}${more.length ? `<tr><td colspan="4" style="text-align:center;padding:10px;border-bottom:none"><button class="btn sm" data-a="togglefeed">${showMoreFeed ? '▲ 收起較早的變化' : '▼ 顯示其他 ' + more.length + ' 筆較早的變化'}</button></td></tr>` : ''}</tbody></table></section>`;
     }

@@ -150,9 +150,9 @@ def ntfy(title, message, priority=3):
 
 
 def tw_midnight_ms(now):
-    """台灣時間今天 00:00 的時間戳（毫秒）。"""
-    day = (now // 1000 + 8 * 3600) // 86400
-    return (day * 86400 - 8 * 3600) * 1000
+    """每天的起點：最近一次台灣時間 23:00 的時間戳（毫秒）。「今天累計」從這裡開始算。"""
+    day = (now // 1000 + 9 * 3600) // 86400
+    return (day * 86400 - 9 * 3600) * 1000
 
 
 def heart_message(S, before, after, now):
