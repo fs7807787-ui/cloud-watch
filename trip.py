@@ -208,6 +208,51 @@ def star_bad(cid, hid, name, star):
     return None
 
 
+LOW_RATIO = 0.5        # 台灣、沒有官方星級的飯店：標準雙人房一直低於同城中間價的一半，就不像四星
+LOW_MIN_DAYS = 7       # 至少追蹤一週
+LOW_MIN_DATES = 3      # 至少有 3 個不同入住日期的價格
+TRACK_START = "2026-11-26"   # 加上「開始追蹤日」欄位之前就在追蹤的飯店，從這天算
+
+
+def _std_bed(b):
+    return ("大床" in b or "雙人床" in b or "單人床" in b) and not any(x in b for x in ("及", "和", "3張", "4張"))
+
+
+def find_low_price(H, today):
+    """找出台灣、沒有官方星級、追蹤滿一週、標準雙人房平均不到同城同日中間價一半的飯店。"""
+    import statistics
+    day = {}
+    for hid, h in H.items():
+        for k, v in h["p"].items():
+            d, b = k.split("|", 1)
+            if _std_bed(b) and v:
+                day.setdefault(hid, {}).setdefault(d, []).append(statistics.median(v))
+    cm = {}
+    for hid, dd in day.items():
+        for d, v in dd.items():
+            cm.setdefault((H[hid]["c"], d), []).append(min(v))
+    cmed = {k: statistics.median(v) for k, v in cm.items() if len(v) >= 5}
+    inv = {v: k for k, v in CITIES.items()}
+    out = {}
+    for hid, dd in day.items():
+        h = H[hid]
+        if inv.get(h["c"]) not in TAIWAN:
+            continue
+        if (today - dt.date.fromisoformat(h.get("f", TRACK_START))).days < LOW_MIN_DAYS:
+            continue
+        r = [min(v) / cmed[(h["c"], d)] for d, v in dd.items() if (h["c"], d) in cmed]
+        if len(r) < LOW_MIN_DATES:
+            continue
+        ratio = sum(r) / len(r)
+        if ratio >= LOW_RATIO:
+            continue
+        o = official(h["c"], h["n"]) if _OFF else None
+        if o and (o["s"] >= 4 or o["k"] in (1, 2)):
+            continue   # 官方確認過的不動
+        out[hid] = round(ratio, 2)
+    return out
+
+
 def dates(today):
     ds = [(today + dt.timedelta(days=n)).isoformat() for n in DAYS_AHEAD]
     ds += [d for d in FIXED_DATES if d > today.isoformat()]
@@ -259,6 +304,11 @@ def main():
         for k in [k for k in h["p"] if k[:10] <= today.isoformat() or "|" not in k]:
             del h["p"][k]
     alerts, seen_total, excluded = [], 0, set()
+    LOW = D.setdefault("low", {})
+    for hid, ratio in find_low_price(H, today).items():
+        LOW[hid] = {"n": H[hid]["n"], "ratio": ratio, "since": today.isoformat()}
+        log(f"  排除 {H[hid]['n']}：價位一直只有同城中間價的 {ratio:.0%}，不像四星")
+        del H[hid]
     jobs = [(cid, d) for cid in CITIES for d in dates(today)]
 
     def fetch(job):
@@ -283,7 +333,7 @@ def main():
             log(f"  {cname} {d}：HTTP {st}，{len(items)} 家")
         run = by_city.setdefault(cid, {})
         for hid, name, price, bed, star in items:
-            why_not = star_bad(cid, hid, name, star)
+            why_not = star_bad(cid, hid, name, star) or ("價位一直不到同城中間價一半，不像四星" if hid in LOW else None)
             if why_not:
                 if hid in H:
                     log(f"  排除 {name}：{why_not}")
@@ -291,7 +341,7 @@ def main():
                 excluded.add(name)
                 continue
             run.setdefault((hid, bed), {})[d] = price
-            h = H.setdefault(hid, {"n": name, "c": cname, "p": {}})
+            h = H.setdefault(hid, {"n": name, "c": cname, "p": {}, "f": today.isoformat()})
             h["n"], h["c"] = name, cname
             key = f"{d}|{bed}"
             hist = h["p"].get(key, [])
