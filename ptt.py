@@ -1,7 +1,8 @@
 """PTT 優惠情報監控（GitHub 雲端執行，約每 10 分鐘）
 
 讀 PTT 官方提供的 Atom 訂閱（網站允許程式讀取），新文章標題或內容有 bug 價相關關鍵字就發 ntfy。
-使用者規則：價差低於 NT$3,000 的不通知；看不出價差的照樣通知，但標明「價差看不出來」。
+使用者規則：價差低於 NT$3,000 的不通知；看不出價差的照樣通知，但標明「價差看不出來」，
+超商、咖啡、飲料、餐點這類小額商品看不出價差時不通知。
 第一次執行只記下現有文章，不發通知（避免一次湧入）。只用 Python 標準函式庫。
 """
 import html
@@ -21,6 +22,10 @@ KEYWORDS = {"BUG": r"bug", "標錯": r"標錯", "錯價": r"錯價", "誤標": r
             "0元": r"(?<![\d.,])0\s?元", "1元": r"(?<![\d.,])1\s?元", "快搶": r"快搶", "神價": r"神價",
             "特斯拉": r"特斯拉|tesla"}
 MIN_DIFF = 3000
+# 看不出價差時，標題是超商、咖啡、飲料、餐點這類小額東西就不通知（價差不可能到 NT$3,000）
+SMALL = re.compile(r"咖啡|拿鐵|美式|飲料|手搖|奶茶|紅茶|綠茶|茶飲|早餐|午餐|晚餐|便當|漢堡|薯條|炸雞|披薩|甜甜圈|麵包|蛋糕|冰淇淋|霜淇淋|"
+                   r"超商|7-?11|7-?eleven|小七|全家|萊爾富|ok超商|ok mart|星巴克|路易莎|cama|麥當勞|肯德基|摩斯|漢堡王|"
+                   r"85度c|cafe|coffee|latte", re.I)
 DATA = os.environ.get("PTT_FILE", "data/ptt.json")
 NTFY_TOPIC = os.environ.get("NTFY_BUG_TOPIC", "").strip()
 UA = "Mozilla/5.0 (compatible; personal-deal-alert/1.0)"
@@ -134,6 +139,9 @@ def main():
             diff, desc = price_diff(title, body, link)
             if diff is not None and diff < MIN_DIFF:
                 log(f"  略過（價差 {diff} < {MIN_DIFF}）：{title}")
+                continue
+            if diff is None and SMALL.search(title):
+                log(f"  略過（小額商品、看不出價差）：{title}")
                 continue
             prio = 3
             msg = f"{title}\n{desc}\n關鍵字：{'、'.join(hit)}\n點通知開 PTT 文章"
