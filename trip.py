@@ -140,14 +140,27 @@ def _norm_loose(s):
 
 
 def _match(city, name, norm):
+    """同縣市裡名稱最像的那一家。名稱互相包含算很像，但如果有好幾家都包含同一段名稱
+    （例如「福容大飯店（台北二館）」去掉括號後只剩「福容飯店」，會同時對到福容的好幾家分館），就當作對不到。"""
     import difflib
     n, best, score = norm(name), None, 0.0
+    contains = []
     for cty in TW_COUNTY.get(city, []):
         for x in _OFF_BY.get(cty, []):
             m = norm(x["n"])
-            r = 1.0 if (n and m and (n in m or m in n) and min(len(n), len(m)) >= 4) else difflib.SequenceMatcher(None, n, m).ratio()
+            if n and m and (n in m or m in n) and min(len(n), len(m)) >= 4:
+                contains.append((x, n == m))
+                continue
+            r = difflib.SequenceMatcher(None, n, m).ratio()
             if r > score:
                 best, score = x, r
+    exact = [x for x, eq in contains if eq]
+    if exact:
+        return exact[0]
+    if len(contains) == 1:
+        return contains[0][0]
+    if len(contains) > 1:
+        return None
     return best if score >= 0.75 else None
 
 
