@@ -254,9 +254,9 @@ def find_low_price(H, today):
 
 
 def hotel_floor(h, d):
-    """這家飯店其他日期（不含 d）最近一次價格裡最便宜的；日期少於 3 個回傳 None"""
+    """這家飯店其他日期（不含 d）最近一次價格裡最便宜的；其他日期少於 2 個回傳 None"""
     ref = [v[-1] for k, v in h["p"].items() if v and not k.startswith(d)]
-    return min(ref) if len(ref) >= 3 else None
+    return min(ref) if len(ref) >= 2 else None
 
 
 def not_bug(h, d, price):
