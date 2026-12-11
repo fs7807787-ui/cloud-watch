@@ -43,7 +43,7 @@ UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chr
 KEEP = 30            # 每家飯店每個日期最多保留幾筆價格
 DROP_HIST = 0.40     # 低於自己歷史中位數的 40%（便宜 60%）
 DROP_DATES = 0.15    # 低於其他日期「中位數」的 15%（便宜 85%）；平日跟連假本來就可能差 3～5 倍
-HOTEL_REF = 0.50     # 歷史比對抓到的價格，還要低於這家飯店其他日期中位數的 50%，才通知
+HOTEL_REF = 0.50     # 還要低於這家飯店「其他日期最便宜價格」的 50%，才通知（監控的日期多是連假、週末，平日本來就便宜很多）
 EXCLUDE ={"95343288"}   # 手動排除：觀海樓海景大飯店（Trip.com 標四星，實際是三星）
 TZ = dt.timezone(dt.timedelta(hours=8))
 
@@ -253,6 +253,18 @@ def find_low_price(H, today):
     return out
 
 
+def hotel_floor(h, d):
+    """這家飯店其他日期（不含 d）最近一次價格裡最便宜的；日期少於 3 個回傳 None"""
+    ref = [v[-1] for k, v in h["p"].items() if v and not k.startswith(d)]
+    return min(ref) if len(ref) >= 3 else None
+
+
+def not_bug(h, d, price):
+    """沒有比這家其他日期最便宜的價格再便宜一半以上，就不算 bug 價"""
+    fl = hotel_floor(h, d)
+    return fl is not None and price > fl * HOTEL_REF, fl
+
+
 def dates(today):
     ds = [(today + dt.timedelta(days=n)).isoformat() for n in DAYS_AHEAD]
     ds += [d for d in FIXED_DATES if d > today.isoformat()]
@@ -355,10 +367,10 @@ def main():
             if why:
                 # 列表價是「當天最便宜、還訂得到的房」：便宜房型賣完或還沒開賣時，歷史會記到高價房（如 16,821），
                 # 便宜房一放出來就像暴跌。所以還要比這家飯店「其他日期」的價格：沒比平常便宜一半以上就不算 bug 價
-                ref = [v[-1] for k, v in h["p"].items() if v and not k.startswith(d)]
-                if len(ref) >= 3 and price > statistics.median(ref) * HOTEL_REF:
-                    log(f"  略過 {name} {d} TWD{price:,.0f}：{why}，但這家其他日期中位數 TWD{statistics.median(ref):,.0f}，"
-                        "應該是便宜房型重新開賣，不是 bug 價")
+                skip, fl = not_bug(h, d, price)
+                if skip:
+                    log(f"  略過 {name} {d} TWD{price:,.0f}：{why}，但這家其他日期最便宜 TWD{fl:,.0f}，"
+                        "應該是便宜房型重新開賣或平日價，不是 bug 價")
                     why = None
             if why:
                 alerts.append((hid, name, cname, d, price, why))
@@ -376,6 +388,12 @@ def main():
                 base = statistics.median(others)
                 # 同一種床型，要比其他日期的中位數便宜 85% 以上（DROP_DATES），才當成異常
                 if price <= base * DROP_DATES and not any(a[0] == hid and a[3] == d for a in alerts):
+                    # 監控的日期多是連假、週末，中位數會被連假價拉高；平日（例如週日晚上）本來就可能便宜 8 成以上
+                    skip, fl = not_bug(H[hid], d, price)
+                    if skip:
+                        log(f"  略過 {H[hid]['n']} {d} TWD{price:,.0f}：其他日期中位數 TWD{base:,.0f}，"
+                            f"但這家其他日期最便宜 TWD{fl:,.0f}，應該只是平日價，不是 bug 價")
+                        continue
                     alerts.append((hid, H[hid]["n"], cname, d, price, f"同房型（{bed}）其他日期中位數 TWD{base:,.0f}，這天便宜 {1 - price / base:.0%}"))
     if excluded:
         log(f"這次排除 {len(excluded)} 家不是四星以上的：" + "、".join(sorted(excluded)[:40]))
