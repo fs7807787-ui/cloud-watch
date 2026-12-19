@@ -22,7 +22,7 @@ jobs:
       - name: 取出之前的紀錄
         run: |
           mkdir -p data
-          if git fetch --depth=1 origin flightmail 2>/dev/null; then git show origin/flightmail:flightmail.json > data/flightmail.json; fi
+          bash tools/load_branch.sh flightmail flightmail.json data/flightmail.json
       - name: 轉寄新的機票通知
         env:
           NTFY_FLIGHT_TOPIC: ${{ secrets.NTFY_FLIGHT_TOPIC }}
@@ -32,6 +32,7 @@ jobs:
       - name: 存回 flightmail 分支
         if: always()
         run: |
+          test -f "$RUNNER_TEMP/loaded-flightmail" || { echo "沒讀到之前的紀錄，不存回（避免蓋掉舊紀錄）"; exit 0; }
           test -s data/flightmail.json || exit 0
           d=$(mktemp -d); cp data/flightmail.json "$d/"; cd "$d"
           git init -q -b flightmail

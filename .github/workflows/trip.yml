@@ -22,7 +22,7 @@ jobs:
       - name: 取出之前的價格紀錄
         run: |
           mkdir -p data
-          if git fetch --depth=1 origin trip 2>/dev/null; then git show origin/trip:trip.json > data/trip.json; echo "讀到之前的紀錄"; else echo "第一次執行"; fi
+          bash tools/load_branch.sh trip trip.json data/trip.json
           if git fetch --depth=1 origin official 2>/dev/null; then git show origin/official:tw_official.json > data/tw_official.json; echo "讀到官方星級資料"; fi
       - name: 檢查價格
         env:
@@ -33,6 +33,7 @@ jobs:
       - name: 存回 trip 分支
         if: always()
         run: |
+          test -f "$RUNNER_TEMP/loaded-trip" || { echo "沒讀到之前的紀錄，不存回（避免蓋掉舊紀錄）"; exit 0; }
           test -s data/trip.json || exit 0
           d=$(mktemp -d); cp data/trip.json "$d/"; cd "$d"
           git init -q -b trip

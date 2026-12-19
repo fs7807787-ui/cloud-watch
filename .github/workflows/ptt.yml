@@ -22,7 +22,7 @@ jobs:
       - name: 取出之前的紀錄
         run: |
           mkdir -p data
-          if git fetch --depth=1 origin ptt 2>/dev/null; then git show origin/ptt:ptt.json > data/ptt.json; fi
+          bash tools/load_branch.sh ptt ptt.json data/ptt.json
       - name: 檢查新文章
         env:
           NTFY_BUG_TOPIC: ${{ secrets.NTFY_BUG_TOPIC }}
@@ -32,6 +32,7 @@ jobs:
       - name: 存回 ptt 分支
         if: always()
         run: |
+          test -f "$RUNNER_TEMP/loaded-ptt" || { echo "沒讀到之前的紀錄，不存回（避免蓋掉舊紀錄）"; exit 0; }
           test -s data/ptt.json || exit 0
           d=$(mktemp -d); cp data/ptt.json "$d/"; cd "$d"
           git init -q -b ptt
