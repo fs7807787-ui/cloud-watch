@@ -3,6 +3,7 @@
 讀 PTT 官方提供的 Atom 訂閱（網站允許程式讀取），新文章標題或內容有 bug 價相關關鍵字就發 ntfy。
 使用者規則：價差低於 NT$3,000 的不通知；看不出價差的照樣通知，但標明「價差看不出來」，
 超商、咖啡、飲料、餐點這類小額商品看不出價差時不通知。
+沒寫「bug」也能抓：標題是飯店、機票或訂房網（Klook、KKday、易遊網…），價格卻只有 1～99 元，就當作疑似 bug 價。
 第一次執行只記下現有文章，不發通知（避免一次湧入）。只用 Python 標準函式庫。
 """
 import html
@@ -20,12 +21,19 @@ from mailer import send_mail
 BOARDS = {"Lifeismoney": "省錢板", "Japan_Travel": "日旅板", "Tour-Agency": "國旅板"}
 KEYWORDS = {"BUG": r"bug", "標錯": r"標錯", "錯價": r"錯價", "誤標": r"誤標", "價格錯誤": r"價格錯誤",
             "0元": r"(?<![\d.,])0\s?元", "1元": r"(?<![\d.,])1\s?元", "快搶": r"快搶", "神價": r"神價",
+            "標價錯誤": r"(?:標價|定價|價格)(?:錯誤|異常|設錯|打錯)", "少一個0": r"少(?:打|標|了)?\s?[一1]?個?\s?(?:0|零)(?!\d)",
             "特斯拉": r"特斯拉|tesla"}
 MIN_DIFF = 3000
 # 看不出價差時，標題是超商、咖啡、飲料、餐點這類小額東西就不通知（價差不可能到 NT$3,000）
 SMALL = re.compile(r"咖啡|拿鐵|美式|飲料|手搖|奶茶|紅茶|綠茶|茶飲|早餐|午餐|晚餐|便當|漢堡|薯條|炸雞|披薩|甜甜圈|麵包|蛋糕|冰淇淋|霜淇淋|"
                    r"超商|7-?11|7-?eleven|小七|全家|萊爾富|ok超商|ok mart|星巴克|路易莎|cama|麥當勞|肯德基|摩斯|漢堡王|"
                    r"85度c|cafe|coffee|latte", re.I)
+# 飯店、機票、訂房網：標題有這些字，價格卻只有 1～99 元，就算沒寫 bug 也通知（2026/12/25 Klook 高雄萬豪一晚 5 元）
+TRAVEL = re.compile(r"klook|kkday|客路|agoda|booking|trip\.com|易遊網|eztravel|expedia|hotels\.com|asiayo|訂房|住宿|飯店|酒店|旅館|旅店|"
+                    r"萬豪|洲際|希爾頓|凱悅|喜來登|威斯汀|晶華|漢來|hotel|marriott|hilton|hyatt|機票|航空|來回票", re.I)
+_LOW = r"(?:(?:NT\$|NTD|TWD|\$|＄)\s?[1-9]\d?(?![\d,.])(?!\s?(?:元|塊)?\s?(?:折|回饋|優惠券|折價|點))|(?<![\d.,$＄])[1-9]\d?\s?(?:元|塊)(?!\s?(?:折|回饋|優惠券|折價|點)))"
+LOW_TITLE = re.compile(r"(?<!折)(?<!省)(?<!抵)(?<!減)(?<!饋)(?<!加)(?<!送)" + _LOW, re.I)
+LOW_BODY = re.compile(r"(?:實付|只要|只花|只付|變成|一晚|每晚|兩晚|總價|房價|票價)[^\d。\n]{0,6}" + _LOW, re.I)
 DATA = os.environ.get("PTT_FILE", "data/ptt.json")
 NTFY_TOPIC = os.environ.get("NTFY_BUG_TOPIC", "").strip()
 UA = "Mozilla/5.0 (compatible; personal-deal-alert/1.0)"
@@ -86,6 +94,34 @@ def price_diff(title, body, link):
     return hi - lo, f"約 ${hi:,} → ${lo:,}，價差 ${hi - lo:,}"
 
 
+def cheap_travel(title, body):
+    """標題是飯店、機票或訂房網，價格卻只有 1～99 元（折 50 元、回饋 30 元這種不算）"""
+    return bool(TRAVEL.search(title) and (LOW_TITLE.search(title) or LOW_BODY.search(title + " " + body)))
+
+
+def judge(title, body, link):
+    """回傳（要不要通知, 說明, 命中的關鍵字）；沒命中回傳 (False, "", [])"""
+    text = (title + " " + body).lower()
+    hit = [k for k, pat in KEYWORDS.items() if re.search(pat, text)]
+    cheap = cheap_travel(title, body)
+    if cheap:
+        hit.append("飯店／機票只要幾元到幾十元")
+    if not hit or title.startswith("Re:"):
+        return False, "", []
+    diff, desc = price_diff(title, body, link)
+    if diff is not None and diff < MIN_DIFF:
+        if not cheap:
+            return False, f"價差 {diff} < {MIN_DIFF}", hit
+        # 文章只寫了 bug 價（例如 10 元、15 元）、沒寫原價，不能拿來算價差
+        desc = "價格低得不合理，文章沒寫原價"
+    elif diff is None:
+        if not cheap and SMALL.search(title):
+            return False, "小額商品、看不出價差", hit
+        if cheap:
+            desc = "價格低得不合理，文章沒寫原價"
+    return True, desc, hit
+
+
 def ntfy(title, msg, click, prio):
     if not NTFY_TOPIC:
         log("（還沒設定 NTFY_BUG_TOPIC）", title)
@@ -132,23 +168,16 @@ def main():
             seen.add(link)
             if first:
                 continue
-            text = (title + " " + body).lower()
-            hit = [k for k, pat in KEYWORDS.items() if re.search(pat, text)]
-            if not hit or title.startswith("Re:"):
-                continue
-            diff, desc = price_diff(title, body, link)
-            if diff is not None and diff < MIN_DIFF:
-                log(f"  略過（價差 {diff} < {MIN_DIFF}）：{title}")
-                continue
-            if diff is None and SMALL.search(title):
-                log(f"  略過（小額商品、看不出價差）：{title}")
+            ok, desc, hit = judge(title, body, link)
+            if not ok:
+                if hit:
+                    log(f"  略過（{desc}）：{title}")
                 continue
             prio = 3
             msg = f"{title}\n{desc}\n關鍵字：{'、'.join(hit)}\n點通知開 PTT 文章"
             log("  命中：", title, "|", desc)
             if not dry:
-                ok = ntfy(f"📢 PTT {bname}：可能有 bug 價", msg, link, prio)
-                sent += ok
+                sent += ntfy(f"📢 PTT {bname}：可能有 bug 價", msg, link, prio)
             time.sleep(1)
     D["seen"] = list(seen)[-3000:]
     D["first"] = False
