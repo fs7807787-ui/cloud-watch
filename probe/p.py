@@ -10,60 +10,30 @@ def rob(u):
     p=urllib.parse.urlsplit(u); s,f,t=get(f"{p.scheme}://{p.netloc}/robots.txt")
     if s!=200: return f"robots {s}"
     r=urllib.robotparser.RobotFileParser(); r.parse(t.splitlines()); return "允許" if r.can_fetch("*",u) else "禁止"
+
 print("##### EZ")
-s,f,t=get("https://hotel.eztravel.com.tw/list-kaohsiung-720/")
-i=t.find('hotelID:73271952'); print("OBJ",t[max(0,i-1200):i+2500])
-print("price words",sorted(set(re.findall(r'\b\w*[pP]rice\w*\b',t)))[:60])
-js=[x if x.startswith("http") else "https://hotel.eztravel.com.tw"+x for x in sorted(set(re.findall(r'(?:src|href)="([^"]+\.js)"',t)))]
-print(len(js),js[:40])
-seen=set()
-for u in js[:45]:
-    s,f,b=get(u)
-    for m in re.finditer(r'["\'`]((?:https?:)?/{1,2}[\w./${}-]*(?:api|rest|request|query|list|price|hotel)[\w./${}?=&-]*)["\'`]',b,re.I):
-        if m[1] not in seen and len(m[1])<150: seen.add(m[1]); print("  API?",u[-40:],m[1],"|",b[max(0,m.start()-60):m.end()+80].replace("\n"," ") if re.search("price|hotellist|roomlist|query",m[1],re.I) else "")
-print("##### OTHERS")
-S={
-"funtime 飯店":"https://www.funtime.com.tw/domhotel/"+urllib.parse.quote("高雄萬豪酒店"),
-"funtime 城市":"https://www.funtime.com.tw/domhotel/"+urllib.parse.quote("高雄住宿"),
-"biggo":"https://biggo.com.tw/s/"+urllib.parse.quote("高雄萬豪酒店")+"/",
-"kkday":"https://www.kkday.com/zh-tw/product/productlist/"+urllib.parse.quote("高雄萬豪"),
-"kkday hotel":"https://hotel.kkday.com/zh-tw",
-"hotels.com":"https://tw.hotels.com/de1656166/hotels-kaohsiung-taiwan/",
-"hotels.com2":"https://tw.hotels.com/ho565761",
-"expedia":"https://www.expedia.com.tw/Kaohsiung-Hotels.d180024.Travel-Guide-Hotels",
-"雄獅":"https://hotel.liontravel.com/zh-tw",
-"雄獅search":"https://hotel.liontravel.com/search?CheckInDate=2027-01-15&CheckOutDate=2027-01-16&City=KHH",
-"可樂":"https://hotel.colatour.com.tw/",
-"東南":"https://hotel.settour.com.tw/",
-"易飛":"https://www.ezfly.com/hotel/",
-"asiayo":"https://asiayo.com/zh-tw/list/tw/kaohsiung-city/?checkin=2027-01-15&checkout=2027-01-16&adult=2",
-"owltrip":"https://www.owlting.com/owlstay/",
-"traveloka":"https://www.traveloka.com/zh-tw/hotel/taiwan/city/kaohsiung-city-10010169",
-"rakuten 旅行":"https://travel.rakuten.com/tw/zh-tw/",
-"樂天日本東京":"https://search.travel.rakuten.co.jp/ds/hotellist/Japan-Tokyo",
-"jalan":"https://www.jalan.net/130000/LRG_136200/",
-"ikyu":"https://www.ikyu.com/tokyo/140000/",
-"relux":"https://rlx.jp/",
-"yanolja":"https://www.yanolja.com/",
-"interpark":"https://nol.interpark.com/",
-"hotelscombined":"https://www.hotelscombined.com.tw/Place/Kaohsiung.htm",
-"trivago":"https://www.trivago.com.tw/",
-"agoda":"https://www.agoda.com/zh-tw/city/kaohsiung-tw.html",
-"booking":"https://www.booking.com/city/tw/kaohsiung.zh-tw.html",
-"四方通行":"https://hotel.easytravel.com.tw/",
-"背包客棧":"https://www.backpackers.com.tw/forum/forumdisplay.php?f=310",
-"背包客棧hotel":"https://hotel.backpackers.com.tw/",
-"riyugo":"https://www.gomaji.com/",
-"marriott":"https://www.marriott.com/zh-tw/hotels/khhmc-kaohsiung-marriott-hotel/overview/",
-"lookin 易飛":"https://www.lookin.com.tw/",
-"tripadvisor":"https://www.tripadvisor.com.tw/Hotels-g297908-Kaohsiung-Hotels.html",
-}
-def one(kv):
-    n,u=kv; r=rob(u); s,f,t=get(u); ti=re.search(r"<title[^>]*>(.*?)</title>",t,re.S)
-    p=re.findall(r"(?:NT\$|TWD|￥|¥|\$|₩)\s?[\d,]{3,}",t)
-    return f"{n} | robots {r} | HTTP {s} len {len(t)} | {(ti and ti[1].strip()[:70])} | 價格 {len(p)} {p[:6]} | 萬豪 {t.count('萬豪')} klook {len(re.findall('klook',t,re.I))} date {len(re.findall('2027-01-',t))} | {f[:140]}"
-with ThreadPoolExecutor(6) as ex:
-    for l in ex.map(one,S.items()): print(l)
-for n in ("funtime 飯店","biggo"):
-    s,f,t=get(S[n]); print("-----",n)
-    for m in list(re.finditer("klook|price\"|萬豪",t,re.I))[:60:5]: print("  ~",t[max(0,m.start()-150):m.end()+300].replace("\n"," "))
+H="https://hotel.eztravel.com.tw"
+s,f,b=get(H+"/dist/37.5f3246d.js")
+for m in re.finditer(r"/list\?CityID=|/list-|checkIn|CheckIn",b): print("JS",b[max(0,m.start()-200):m.end()+350].replace("\n"," "))
+s,f,b=get(H+"/dist/app/d64798df.9602f5b.js")
+for m in re.finditer(r"/api/hotel/public/listV2|listForSEO",b): print("JS2",b[max(0,m.start()-500):m.end()+700].replace("\n"," "))
+for u in ["/list?CityID=720&CheckInDate=2027-01-15&CheckOutDate=2027-01-16&RoomQuantity=1&AdultQuantity=2","/list?CityID=720&checkIn=2027-01-15&checkOut=2027-01-16","/list?CityID=720&CheckIn=20270115&CheckOut=20270116"]:
+    s,f,t=get(H+u); print("LIST",u,s,len(t),f,"hotelID",len(set(re.findall(r'hotelID"?:"?(\d+)',t))),"dates",re.findall(r"2027.{0,3}01.{0,3}1[56]",t)[:8])
+    i=t.find("window.__NUXT__"); print(t[i:i+700]); print("...",t[-1500:][:1200] if "NUXT" in t[-3000:] else "")
+print("##### ASIAYO")
+s,f,t=get("https://asiayo.com/zh-tw/list/tw/kaohsiung-city/?checkin=2027-01-15&checkout=2027-01-16&adult=2")
+i=t.find("__NEXT_DATA__"); print("next",i, "next_f",t.count("__next_f"))
+for m in list(re.finditer(r'(?:TWD |NT\$ |"?\w*[pP]rice\w*\\?":)[\\"]*[\d,]{3,}',t))[:60:6]: print(" ~",t[max(0,m.start()-300):m.end()+200].replace("\n"," "))
+print("date",[t[max(0,m.start()-60):m.end()+30] for m in re.finditer("2027-01-15",t)][:8])
+print("##### SETTOUR")
+s,f,t=get("https://hotel.settour.com.tw/")
+print(sorted(set(re.findall(r'href="([^"]+)"',t)))[:90])
+print([t[max(0,m.start()-300):m.end()+100].replace("\n"," ") for m in re.finditer("萬豪|2027-01",t)][:4])
+print("##### BIGGO")
+for q in ("高雄萬豪酒店","高雄萬豪酒店 Klook"):
+    s,f,t=get("https://biggo.com.tw/s/"+urllib.parse.quote(q)+"/")
+    print(q,s,len(t))
+    for m in list(re.finditer("klook",t,re.I))[:24:3]: print(" ~",t[max(0,m.start()-250):m.end()+500].replace("\n"," "))
+print("##### HC")
+s,f,t=get("https://www.hotelscombined.com.tw/Place/Kaohsiung.htm")
+for m in list(re.finditer(r"NT\$[\d,]+",t))[20:60:10]: print(" ~",t[max(0,m.start()-400):m.end()+200].replace("\n"," "))
