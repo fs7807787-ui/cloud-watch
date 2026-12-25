@@ -1,0 +1,13 @@
+name: 測試讀取
+on:
+  push:
+    branches: [probe-klook-ez]
+permissions:
+  contents: read
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 probe/p.py
