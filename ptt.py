@@ -19,8 +19,10 @@ import urllib.robotparser
 from mailer import send_mail
 
 BOARDS = {"Lifeismoney": "省錢板", "Japan_Travel": "日旅板", "Tour-Agency": "國旅板"}
+# 「1/1元日」「1/1元旦」「元月」「元宵」「元素」這類的「元」不是價錢（2026/12/29 小網神社參拜誤報）；「1元日本機票」「1元月租」仍算價錢
+YUAN = r"元(?!旦|宵|素|老|件|氣|日(?![本圓幣航租式系月])|月(?![租費票]))"
 KEYWORDS = {"BUG": r"bug", "標錯": r"標錯", "錯價": r"錯價", "誤標": r"誤標", "價格錯誤": r"價格錯誤",
-            "0元": r"(?<![\d.,])0\s?元", "1元": r"(?<![\d.,])1\s?元", "快搶": r"快搶", "神價": r"神價",
+            "0元": r"(?<![\d.,])0\s?" + YUAN, "1元": r"(?<![\d.,])1\s?" + YUAN, "快搶": r"快搶", "神價": r"神價",
             "標價錯誤": r"(?:標價|定價|價格)(?:錯誤|異常|設錯|打錯)", "少一個0": r"少(?:打|標|了)?\s?[一1]?個?\s?(?:0|零)(?!\d)",
             "特斯拉": r"特斯拉|tesla"}
 MIN_DIFF = 3000
@@ -34,7 +36,7 @@ SMALL = re.compile(r"咖啡|拿鐵|美式|飲料|手搖|奶茶|紅茶|綠茶|茶
 # 飯店、機票、訂房網：標題有這些字，價格卻只有 1～99 元，就算沒寫 bug 也通知（2026/12/25 Klook 高雄萬豪一晚 5 元）
 TRAVEL = re.compile(r"klook|kkday|客路|agoda|booking|trip\.com|易遊網|eztravel|expedia|hotels\.com|asiayo|訂房|住宿|飯店|酒店|旅館|旅店|"
                     r"萬豪|洲際|希爾頓|凱悅|喜來登|威斯汀|晶華|漢來|hotel|marriott|hilton|hyatt|機票|航空|來回票", re.I)
-_LOW = r"(?:(?:NT\$|NTD|TWD|\$|＄)\s?[1-9]\d?(?![\d,.])(?!\s?(?:元|塊)?\s?(?:折|回饋|優惠券|折價|點))|(?<![\d.,$＄])[1-9]\d?\s?(?:元|塊)(?!\s?(?:折|回饋|優惠券|折價|點)))"
+_LOW = r"(?:(?:NT\$|NTD|TWD|\$|＄)\s?[1-9]\d?(?![\d,.])(?!\s?(?:元|塊)?\s?(?:折|回饋|優惠券|折價|點))|(?<![\d.,$＄])[1-9]\d?\s?(?:" + YUAN + r"|塊)(?!\s?(?:折|回饋|優惠券|折價|點)))"
 LOW_TITLE = re.compile(r"(?<!折)(?<!省)(?<!抵)(?<!減)(?<!饋)(?<!加)(?<!送)" + _LOW, re.I)
 LOW_BODY = re.compile(r"(?:實付|只要|只花|只付|變成|一晚|每晚|兩晚|總價|房價|票價)[^\d。\n]{0,6}" + _LOW, re.I)
 DATA = os.environ.get("PTT_FILE", "data/ptt.json")
@@ -69,7 +71,7 @@ def entries(board):
     return out
 
 
-PRICE = re.compile(r"(?:NT\$|NTD|TWD|\$|＄)\s?([\d,]{2,9})(?!\d)|([\d,]{2,9})\s?(?:元|塊)")
+PRICE = re.compile(r"(?:NT\$|NTD|TWD|\$|＄)\s?([\d,]{2,9})(?!\d)|([\d,]{2,9})\s?(?:" + YUAN + r"|塊)")
 
 
 def prices(text):
